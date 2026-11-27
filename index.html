@@ -295,7 +295,7 @@ Snd.tick=function(){if(!this.on||!this.ctx||!this.timer)return;const c=this.ctx,
 
 function fresh(){return{phase:"start",cls:"",start:0,end:0,pen:0,room:0,hints:HINTS,tries:0,traps:0,code:"",hinted:[]}}
 function load(){try{const v=JSON.parse(localStorage.getItem(KEY));return v&&v.phase?v:null}catch(e){return null}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}share()}
+let prevCls="";function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(prevCls&&prevCls!==S.cls&&NET.es){try{fetch("https://ntfy.sh/"+TOPIC,{method:"POST",body:JSON.stringify({cls:prevCls,phase:"start",room:0,sec:0,ts:Date.now()})}).catch(()=>{})}catch(e){}}if(S.cls)prevCls=S.cls;share()}
 function elapsed(){return S.start?((S.end||Date.now())-S.start)/1000+S.pen:0}
 
 const WORDS=["틀렸다…","도망쳐","아직이다","마녀가 웃는다"];
@@ -509,12 +509,23 @@ function ranksHTML(){
  const map=new Map();
  for(const p of peers){const v=p.presence||{};if(typeof v.cls!=="string"||!v.cls)continue;
   map.set(p.peer,{cls:v.cls.slice(0,16),room:Number(v.room)||0,phase:String(v.phase||""),done:v.phase==="end",sec:Number(v.sec)||0,me:!!p.sameTab})}
+ const now=Date.now();
+ for(const [k,v] of NET.map){if(now-v.ts>3*3600*1000||v.phase==="start")continue;if(k===S.cls&&S.phase!=="start")continue;map.set("n:"+k,{cls:k,room:v.room,phase:v.phase,done:v.phase==="end",sec:v.sec,me:false})}
  if(![...map.values()].some(x=>x.me)&&S.phase!=="start")map.set("me",{cls:S.cls,room:S.room,phase:S.phase,done:S.phase==="end",sec:elapsed(),me:true});
  const list=[...map.values()].sort((a,b)=>a.done!==b.done?(a.done?-1:1):a.done?a.sec-b.sec:stageNum(b)-stageNum(a));
- return `<span>반별 순위${roomApi?"":" (우리 반만)"}</span>`+list.map((p,i)=>`<span class="r${p.me?" me":""}${p.done?" fin":""}">${i+1}. ${esc(p.cls)} · ${p.done?fmt(p.sec):(Math.min(p.room,ROOMS.length-1)+1)+"번째 문"}</span>`).join("");
+ return `<span>반별 순위${roomApi||NET.on?" · 실시간":" (우리 반만)"}</span>`+list.map((p,i)=>`<span class="r${p.me?" me":""}${p.done?" fin":""}">${i+1}. ${esc(p.cls)} · ${p.done?fmt(p.sec):(Math.min(p.room,ROOMS.length-1)+1)+"번째 문"}</span>`).join("");
 }
 function refreshRanks(){const r=$("ranks");if(r)r.innerHTML=ranksHTML()}
-function share(){if(!roomApi)return;roomApi.presence({cls:S.phase==="start"?null:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())}).catch(()=>{})}
+const NET={on:false,map:new Map(),last:"",lastT:0,es:null};
+const d0=new Date(),TOPIC="dybdaechi-xmas-curse-2026-"+d0.getFullYear()+String(d0.getMonth()+1).padStart(2,"0")+String(d0.getDate()).padStart(2,"0");
+function netIn(raw){try{const o=JSON.parse(raw);if(!o||o.event!=="message"||!o.message)return;const v=JSON.parse(o.message);if(typeof v.cls!=="string"||!v.cls)return;
+ const cls=v.cls.slice(0,16),ts=Number(v.ts)||o.time*1000,old=NET.map.get(cls);if(old&&old.ts>ts)return;
+ NET.map.set(cls,{room:Math.max(0,Math.min(20,Number(v.room)||0)),phase:String(v.phase||""),sec:Number(v.sec)||0,ts});refreshRanks()}catch(e){}}
+function netStart(){if(NET.es||roomApi)return;try{const es=new EventSource("https://ntfy.sh/"+TOPIC+"/sse?since=3h");NET.es=es;es.onopen=()=>{NET.on=true;refreshRanks();netSend(true)};es.onmessage=e=>netIn(e.data);es.onerror=()=>{NET.on=false;refreshRanks()}}catch(e){}}
+function netSend(force){if(!NET.es||!S.cls)return;const st={cls:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())},sig=st.cls+st.phase+st.room;
+ if(!force&&sig===NET.last&&Date.now()-NET.lastT<60000)return;NET.last=sig;NET.lastT=Date.now();st.ts=Date.now();
+ try{fetch("https://ntfy.sh/"+TOPIC,{method:"POST",body:JSON.stringify(st)}).catch(()=>{})}catch(e){}}
+function share(){netSend(false);if(!roomApi)return;roomApi.presence({cls:S.phase==="start"?null:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())}).catch(()=>{})}
 let pending=null;
 function ask(t,fn){pending=fn;$("mtext").textContent=t;$("modal").classList.add("show")}
 $("mno").onclick=()=>{pending=null;$("modal").classList.remove("show")};
@@ -537,7 +548,8 @@ setInterval(()=>{const c=$("clock");if(c&&S.phase!=="end")c.textContent=fmt(elap
 setInterval(()=>{if(S.phase!=="start"&&S.phase!=="end")share()},5000);
 render();
 (async()=>{try{
- if(!window.claude||!window.claude.use)return;
+ if(!window.claude||!window.claude.use){netStart();return}
+ setTimeout(()=>{if(!roomApi)netStart()},11000);
  const r=await window.claude.use("room");if(!r)return;
  roomApi=r;r.onPeers(ch=>{peers=ch.peers;refreshRanks()},()=>{roomApi=null;refreshRanks()});
  share();refreshRanks();
