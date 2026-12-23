@@ -549,10 +549,16 @@ const d0=new Date(),TOPIC="dybdaechi-xmas-curse-2026-"+d0.getFullYear()+String(d
 function netIn(raw){try{const o=JSON.parse(raw);if(!o||o.event!=="message"||!o.message)return;const v=JSON.parse(o.message);if(typeof v.cls!=="string"||!v.cls)return;
  const cls=v.cls.slice(0,16),ts=Number(v.ts)||o.time*1000,old=NET.map.get(cls);if(old&&old.ts>ts)return;
  NET.map.set(cls,{room:Math.max(0,Math.min(20,Number(v.room)||0)),phase:String(v.phase||""),sec:Number(v.sec)||0,ts});refreshRanks()}catch(e){}}
-function netStart(){if(NET.es||roomApi)return;try{const es=new EventSource("https://ntfy.sh/"+TOPIC+"/sse?since=3h");NET.es=es;es.onopen=()=>{NET.on=true;refreshRanks();netSend(true)};es.onmessage=e=>netIn(e.data);es.onerror=()=>{NET.on=false;refreshRanks()}}catch(e){}}
+function netOk(){if(!NET.on){NET.on=true;refreshRanks()}NET.okT=Date.now()}
+function netPoll(){try{fetch("https://ntfy.sh/"+TOPIC+"/json?poll=1&since=3h").then(r=>r.ok?r.text():Promise.reject()).then(t=>{netOk();t.split("\n").forEach(l=>{if(l.trim())netIn(l)})}).catch(()=>{})}catch(e){}}
+function netStart(){if(NET.es||roomApi)return;NET.es=true;
+ try{const es=new EventSource("https://ntfy.sh/"+TOPIC+"/sse?since=3h");NET.src=es;es.onopen=()=>{netOk();netSend(true)};es.onmessage=e=>{netOk();NET.sseT=Date.now();netIn(e.data)};es.onerror=()=>{}}catch(e){}
+ netPoll();setTimeout(()=>netSend(true),1500);
+ setInterval(()=>{if(Date.now()-(NET.sseT||0)>50000)netPoll()},45000+Math.random()*15000);
+ setInterval(()=>{if(NET.on&&Date.now()-(NET.okT||0)>150000){NET.on=false;refreshRanks()}},30000)}
 function netSend(force){if(!NET.es||!S.cls)return;const st={cls:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())},sig=st.cls+st.phase+st.room;
- if(!force&&sig===NET.last&&Date.now()-NET.lastT<60000)return;NET.last=sig;NET.lastT=Date.now();st.ts=Date.now();
- try{fetch("https://ntfy.sh/"+TOPIC,{method:"POST",body:JSON.stringify(st)}).catch(()=>{})}catch(e){}}
+ if(!force&&sig===NET.last&&Date.now()-NET.lastT<180000)return;NET.last=sig;NET.lastT=Date.now();st.ts=Date.now();
+ try{fetch("https://ntfy.sh/"+TOPIC,{method:"POST",body:JSON.stringify(st)}).then(r=>{if(r.ok)netOk()}).catch(()=>{})}catch(e){}}
 function share(){netSend(false);if(!roomApi)return;roomApi.presence({cls:S.phase==="start"?null:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())}).catch(()=>{})}
 let pending=null;
 function ask(t,fn){pending=fn;$("mtext").textContent=t;$("modal").classList.add("show")}
