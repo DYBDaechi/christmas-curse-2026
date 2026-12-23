@@ -541,12 +541,12 @@ function ranksHTML(){
  for(const [k,v] of NET.map){if(now-v.ts>3*3600*1000||v.phase==="start")continue;if(k===S.cls&&S.phase!=="start")continue;map.set("n:"+k,{cls:k,room:v.room,phase:v.phase,done:v.phase==="end",sec:v.sec,me:false})}
  if(![...map.values()].some(x=>x.me)&&S.phase!=="start")map.set("me",{cls:S.cls,room:S.room,phase:S.phase,done:S.phase==="end",sec:elapsed(),me:true});
  const list=[...map.values()].sort((a,b)=>a.done!==b.done?(a.done?-1:1):a.done?a.sec-b.sec:stageNum(b)-stageNum(a));
- return `<span>반별 순위${roomApi||NET.on?" · 실시간":" (우리 반만)"}</span>`+list.map((p,i)=>`<span class="r${p.me?" me":""}${p.done?" fin":""}">${i+1}. ${esc(p.cls)} · ${p.done?fmt(p.sec):(Math.min(p.room,ROOMS.length-1)+1)+"번째 문"}</span>`).join("");
+ return `<span>반별 순위${roomApi||NET.on?" · 실시간":" (우리 반만)"}${NET.es?` <small style="opacity:.6">[보냄 ${NET.sent||0} · 받음 ${NET.got||0}]</small>`:""}</span>`+list.map((p,i)=>`<span class="r${p.me?" me":""}${p.done?" fin":""}">${i+1}. ${esc(p.cls)} · ${p.done?fmt(p.sec):(Math.min(p.room,ROOMS.length-1)+1)+"번째 문"}</span>`).join("");
 }
 function refreshRanks(){const r=$("ranks");if(r)r.innerHTML=ranksHTML()}
 const NET={on:false,map:new Map(),last:"",lastT:0,es:null};
 const d0=new Date(),TOPIC="dybdaechi-xmas-curse-2026-"+d0.getFullYear()+String(d0.getMonth()+1).padStart(2,"0")+String(d0.getDate()).padStart(2,"0");
-function netIn(raw){try{const o=JSON.parse(raw);if(!o||o.event!=="message"||!o.message)return;const v=JSON.parse(o.message);if(typeof v.cls!=="string"||!v.cls)return;
+function netIn(raw){NET.got=(NET.got||0)+1;try{const o=JSON.parse(raw);if(!o||o.event!=="message"||!o.message)return;const v=JSON.parse(o.message);if(typeof v.cls!=="string"||!v.cls)return;
  const cls=v.cls.slice(0,16),ts=Number(v.ts)||o.time*1000,old=NET.map.get(cls);if(old&&old.ts>ts)return;
  NET.map.set(cls,{room:Math.max(0,Math.min(20,Number(v.room)||0)),phase:String(v.phase||""),sec:Number(v.sec)||0,ts});refreshRanks()}catch(e){}}
 function netOk(){if(!NET.on){NET.on=true;refreshRanks()}NET.okT=Date.now()}
@@ -559,7 +559,7 @@ function netStart(){if(NET.es||roomApi)return;NET.es=true;
 function netSend(force){if(!NET.es||!S.cls)return;const st={cls:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())},sig=st.cls+st.phase+st.room;
  if(!force&&sig===NET.last&&Date.now()-NET.lastT<180000)return;NET.last=sig;NET.lastT=Date.now();st.ts=Date.now();
  netPub(JSON.stringify(st))}
-function netPub(m){const u="https://ntfy.sh/"+TOPIC+"/publish?message="+encodeURIComponent(m);try{fetch(u,{mode:"no-cors",cache:"no-store"}).catch(()=>{try{new Image().src=u}catch(e){}})}catch(e){try{new Image().src=u}catch(e2){}}}
+function netPub(m){NET.sent=(NET.sent||0)+1;const u="https://ntfy.sh/"+TOPIC+"/publish?message="+encodeURIComponent(m);try{fetch(u,{mode:"no-cors",cache:"no-store"}).catch(()=>{try{new Image().src=u}catch(e){}})}catch(e){try{new Image().src=u}catch(e2){}}}
 function share(){netSend(false);if(!roomApi)return;roomApi.presence({cls:S.phase==="start"?null:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())}).catch(()=>{})}
 let pending=null;
 function ask(t,fn){pending=fn;$("mtext").textContent=t;$("modal").classList.add("show")}
