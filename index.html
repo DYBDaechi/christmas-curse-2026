@@ -559,7 +559,7 @@ function netStart(){if(NET.es||roomApi)return;NET.es=true;
 function netSend(force){if(!NET.es||!S.cls)return;const st={cls:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())},sig=st.cls+st.phase+st.room;
  if(!force&&sig===NET.last&&Date.now()-NET.lastT<180000)return;NET.last=sig;NET.lastT=Date.now();st.ts=Date.now();
  netPub(JSON.stringify(st))}
-function netPub(m){NET.sent=(NET.sent||0)+1;setTimeout(refreshRanks,0);const u="https://ntfy.sh/"+TOPIC+"/publish?message="+encodeURIComponent(m);try{fetch(u,{mode:"no-cors",cache:"no-store"}).catch(()=>{try{new Image().src=u}catch(e){}})}catch(e){try{new Image().src=u}catch(e2){}}}
+function netPub(m){NET.sent=(NET.sent||0)+1;setTimeout(refreshRanks,0);const u="https://ntfy.sh/"+TOPIC+"/publish?message="+encodeURIComponent(m);try{const f=document.createElement("iframe");f.style.cssText="position:absolute;width:1px;height:1px;left:-99px;top:-99px;border:0;opacity:0";f.setAttribute("aria-hidden","true");f.src=u;document.body.appendChild(f);setTimeout(()=>f.remove(),8000)}catch(e){}try{new Image().src=u+"&_i=1"}catch(e){}}
 function share(){netSend(false);if(!roomApi)return;roomApi.presence({cls:S.phase==="start"?null:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())}).catch(()=>{})}
 let pending=null;
 function ask(t,fn){pending=fn;$("mtext").textContent=t;$("modal").classList.add("show")}
