@@ -313,7 +313,7 @@ Snd.tick=function(){if(!this.on||!this.ctx||!this.timer)return;const c=this.ctx,
 
 function fresh(){return{phase:"start",cls:"",start:0,end:0,pen:0,room:0,hints:HINTS,tries:0,traps:0,code:"",hinted:[]}}
 function load(){try{const v=JSON.parse(localStorage.getItem(KEY));return v&&v.phase?v:null}catch(e){return null}}
-let prevCls="";function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(prevCls&&prevCls!==S.cls&&NET.es){netPub(JSON.stringify({cls:prevCls,phase:"start",room:0,sec:0,ts:Date.now()}))}if(S.cls)prevCls=S.cls;share()}
+let prevCls="";function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(prevCls&&prevCls!==S.cls&&NET.es){NET.busy=false;gasSync({cls:prevCls,phase:"start",room:0,sec:0})}if(S.cls)prevCls=S.cls;share()}
 function elapsed(){return S.start?((S.end||Date.now())-S.start)/1000+S.pen:0}
 
 const WORDS=["틀렸다…","도망쳐","아직이다","마녀가 웃는다"];
@@ -551,14 +551,17 @@ function netIn(raw){NET.got=(NET.got||0)+1;try{const o=JSON.parse(raw);if(!o||o.
  NET.map.set(cls,{room:Math.max(0,Math.min(20,Number(v.room)||0)),phase:String(v.phase||""),sec:Number(v.sec)||0,ts});refreshRanks()}catch(e){}}
 function netOk(){if(!NET.on){NET.on=true;refreshRanks()}NET.okT=Date.now()}
 function netPoll(){try{fetch("https://ntfy.sh/"+TOPIC+"/json?poll=1&since=3h",{cache:"no-store"}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{netOk();t.split("\n").forEach(l=>{if(l.trim())netIn(l)})}).catch(()=>{})}catch(e){}}
-function netStart(){if(NET.es||roomApi)return;NET.es=true;
- try{const es=new EventSource("https://ntfy.sh/"+TOPIC+"/sse?since=3h");NET.src=es;es.onopen=()=>{netOk();netSend(true)};es.onmessage=e=>{netOk();NET.sseT=Date.now();netIn(e.data)};es.onerror=()=>{}}catch(e){}
- netPoll();setTimeout(()=>netSend(true),1500);
- setInterval(()=>{if(Date.now()-(NET.sseT||0)>25000)netPoll()},20000+Math.random()*10000);
- setInterval(()=>{if(NET.on&&Date.now()-(NET.okT||0)>150000){NET.on=false;refreshRanks()}},30000)}
-function netSend(force){if(!NET.es||!S.cls)return;const st={cls:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())},sig=st.cls+st.phase+st.room;
- if(!force&&sig===NET.last&&Date.now()-NET.lastT<180000)return;NET.last=sig;NET.lastT=Date.now();st.ts=Date.now();
- netPub(JSON.stringify(st))}
+const GAS="https://script.google.com/macros/s/AKfycbzFZdJQqktZgSpWI6is_eIDqRYiGmZ9h_nEBafm-G-xSkD-c75wWdCteln2Ud7cI7Y-/exec",DAY=TOPIC.slice(-8);
+function gasSync(extra){if(NET.busy&&!extra)return;NET.busy=true;
+ let q="?day="+DAY;const st=extra||(S.cls&&S.phase!=="start"?{cls:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())}:null);
+ if(st){const sig=st.cls+st.phase+st.room;if(extra||sig!==NET.last||Date.now()-NET.lastT>60000){NET.last=sig;NET.lastT=Date.now();NET.sent=(NET.sent||0)+1;q+="&cls="+encodeURIComponent(st.cls)+"&phase="+encodeURIComponent(st.phase)+"&room="+st.room+"&sec="+st.sec}}
+ try{fetch(GAS+q,{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(arr=>{NET.busy=false;netOk();NET.got=(NET.got||0)+1;
+  if(Array.isArray(arr))arr.forEach(v=>{if(!v||typeof v.cls!=="string")return;const cls=v.cls.slice(0,16),ts=Number(v.ts)||0,old=NET.map.get(cls);if(old&&old.ts>ts)return;NET.map.set(cls,{room:Math.max(0,Math.min(20,Number(v.room)||0)),phase:String(v.phase||""),sec:Number(v.sec)||0,ts:ts||Date.now()})});
+  refreshRanks()}).catch(()=>{NET.busy=false})}catch(e){NET.busy=false}}
+function netStart(){if(NET.es||roomApi)return;NET.es=true;gasSync();
+ (function loop(){setTimeout(()=>{gasSync();loop()},10000+Math.random()*4000)})();
+ setInterval(()=>{if(NET.on&&Date.now()-(NET.okT||0)>60000){NET.on=false;refreshRanks()}},20000)}
+function netSend(force){if(!NET.es||!S.cls)return;clearTimeout(NET.st);NET.st=setTimeout(()=>{NET.busy=false;gasSync()},force?0:400)}
 function netPub(m){NET.sent=(NET.sent||0)+1;setTimeout(refreshRanks,0);const u="https://ntfy.sh/"+TOPIC+"/publish?message="+encodeURIComponent(m);try{const f=document.createElement("iframe");f.style.cssText="position:absolute;width:1px;height:1px;left:-99px;top:-99px;border:0;opacity:0";f.setAttribute("aria-hidden","true");f.src=u;document.body.appendChild(f);setTimeout(()=>f.remove(),8000)}catch(e){}try{new Image().src=u+"&_i=1"}catch(e){}}
 function share(){netSend(false);if(!roomApi)return;roomApi.presence({cls:S.phase==="start"?null:S.cls,phase:S.phase,room:S.room,sec:Math.round(elapsed())}).catch(()=>{})}
 let pending=null;
